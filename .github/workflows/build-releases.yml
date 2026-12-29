@@ -1,0 +1,207 @@
+name: Build Releases
+
+on:
+  push:
+  workflow_dispatch:
+
+env:
+  VERSION: 1.0.0
+  DEB_NAME: don-coupe-studios_1.0.0_amd64.deb
+  APK_NAME: don-coupe-remote-v1.0.0.apk
+
+jobs:
+  build-deb:
+    name: Build Linux .deb
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux runtime dependencies (Qt6 / PyQt6, aiohttp, FFmpeg)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 python3-pyqt6 python3-aiohttp ffmpeg dpkg-dev
+
+      - name: Add the QR library (segno) to the package
+        run: |
+          python3 -m pip install --break-system-packages --target /tmp/segno-pkg segno
+          mkdir -p linux-studio/don_coupe/_segno
+          cp /tmp/segno-pkg/segno/*.py linux-studio/don_coupe/_segno/
+
+      - name: Recreate brand images (icons and picture screens)
+        run: |
+          mkdir -p linux-studio/don_coupe/assets linux-studio/assets/png
+          curl -fsSL -o linux-studio/assets/Anton-Regular.ttf https://github.com/google/fonts/raw/main/ofl/anton/Anton-Regular.ttf
+          python3 linux-studio/assets/make_icon.py linux-studio/assets/png
+          python3 linux-studio/assets/make_brb.py linux-studio/assets
+          cp linux-studio/assets/png/icon-48.png linux-studio/assets/icon-48.png
+          cp linux-studio/assets/png/icon-256.png linux-studio/assets/icon-256.png
+          cp linux-studio/assets/png/icon-512.png linux-studio/assets/icon-512.png
+          cp linux-studio/assets/png/icon-1024.png linux-studio/don_coupe/assets/icon-1024.png
+          cp linux-studio/assets/png/icon-256.png linux-studio/don_coupe/assets/icon.png
+          cp linux-studio/assets/brb.png linux-studio/don_coupe/assets/brb.png
+          cp linux-studio/assets/starting-soon.png linux-studio/don_coupe/assets/starting-soon.png
+
+      - name: Check Python syntax
+        run: python3 -m compileall -q linux-studio/don_coupe linux-studio/tests
+
+      - name: Run remote server tests
+        run: python3 linux-studio/tests/test_remote.py
+
+      - name: Build the .deb package
+        run: bash linux-studio/packaging/build_deb.sh
+
+      - name: Check the package contents
+        run: |
+          ls -l dist/
+          dpkg-deb -I "dist/${DEB_NAME}"
+          dpkg-deb -c "dist/${DEB_NAME}"
+
+      - name: Upload the .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: don-coupe-deb
+          path: dist/${{ env.DEB_NAME }}
+          if-no-files-found: error
+
+  build-apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up the Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform 34 and build-tools 34.0.0
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+
+      - name: Render the Android launcher icons
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 python3-pyqt6
+          mkdir -p build/icons
+          curl -fsSL -o linux-studio/assets/Anton-Regular.ttf https://github.com/google/fonts/raw/main/ofl/anton/Anton-Regular.ttf
+          python3 linux-studio/assets/make_icon.py build/icons
+          for pair in 48:mdpi 72:hdpi 96:xhdpi 144:xxhdpi 192:xxxhdpi; do
+            size="${pair%%:*}"
+            dpi="${pair##*:}"
+            mkdir -p "android-companion/app/src/main/res/mipmap-$dpi"
+            cp "build/icons/icon-$size.png" "android-companion/app/src/main/res/mipmap-$dpi/ic_launcher.png"
+          done
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Use the release keystore from GitHub secrets
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/keystore.jks"
+          {
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/keystore.jks"
+            echo "KEYSTORE_PASSWORD=$STORE_PASSWORD"
+            echo "KEY_ALIAS=$KEY_ALIAS"
+            echo "KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+          echo "Using the keystore from GitHub secrets."
+
+      - name: Generate a fallback keystore (secrets not set)
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 == '' }}
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/keystore.jks" \
+            -storepass doncoupe-fallback -keypass doncoupe-fallback \
+            -alias doncoupe -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Don Coupe Remote, O=Don Coupe Studios, C=US"
+          {
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/keystore.jks"
+            echo "KEYSTORE_PASSWORD=doncoupe-fallback"
+            echo "KEY_ALIAS=doncoupe"
+            echo "KEY_PASSWORD=doncoupe-fallback"
+          } >> "$GITHUB_ENV"
+          echo "No keystore secrets found. Generated a fallback keystore."
+          echo "Add ANDROID_KEYSTORE_BASE64 to keep the same signing key between builds."
+
+      - name: Build the release APK
+        working-directory: android-companion
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Verify, rename and collect the APK
+        run: |
+          mkdir -p dist
+          APK="$(find android-companion/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$APK"
+          cp "$APK" "dist/${APK_NAME}"
+          ls -l dist/
+          "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging "dist/${APK_NAME}" | sed -n '1,10p'
+
+      - name: Upload the APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: don-coupe-apk
+          path: dist/${{ env.APK_NAME }}
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-deb, build-apk]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    permissions:
+      contents: write
+    steps:
+      - name: Download the .deb artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: don-coupe-deb
+          path: dist
+
+      - name: Download the APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: don-coupe-apk
+          path: dist
+
+      - name: List release files
+        run: ls -l dist/
+
+      - name: Create or update the GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: Don Coupé Studios v${{ env.VERSION }}
+          body: |
+            Don Coupé Studios v${{ env.VERSION }} for Linux (amd64) and Don Coupé Remote for Android.
+
+            Linux install:
+                sudo apt install ./${{ env.DEB_NAME }}
+                don-coupe-studios
+
+            Android install:
+                Copy ${{ env.APK_NAME }} to the phone and open it. Allow "install unknown apps" for your file manager.
+
+            Pairing:
+                1. Start the studio on the PC.
+                2. Keep the phone on the same Wi-Fi.
+                3. Open Don Coupé Remote and scan the QR code in the studio window (or tap "Find PC on Wi-Fi").
+          files: |
+            dist/${{ env.DEB_NAME }}
+            dist/${{ env.APK_NAME }}
+          fail_on_unmatched_files: true

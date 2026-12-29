@@ -12,7 +12,6 @@ Environment:
 Checks:
   * VAAPI probe falls back to libx264 when there is no render node
   * stream goes live, telemetry reports fps / bitrate / RAM
-  * the encoder is paced to real time (no startup burst)
   * Desktop -> Picture -> App Window -> Desktop switches keep the SAME encoder
     process and PID (RTMP connection stays up)
   * the RTMP output really is H.264 + AAC at 720x1280, then 1280x720 after the

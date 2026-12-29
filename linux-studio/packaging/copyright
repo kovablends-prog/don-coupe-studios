@@ -1,0 +1,12 @@
+Don Coupé Studios
+Copyright (c) 2026 Don Coupé Studios
+
+This package contains the Don Coupé Studios streaming studio for Linux.
+
+Permission is granted to use, copy, modify and distribute this software for
+personal and commercial use, without warranty of any kind.
+
+Bundled components:
+  - segno (QR code generator), BSD-2-Clause, see don_coupe/_segno/LICENSE
+  - Anton font (SIL Open Font License 1.1), see assets/Anton-Regular.ttf
+  - Don Coupé logo artwork, made for Don Coupé Studios

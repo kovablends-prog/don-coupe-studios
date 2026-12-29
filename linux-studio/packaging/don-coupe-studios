@@ -1,0 +1,5 @@
+#!/bin/sh
+# Launcher for Don Coupé Studios
+export PYTHONPATH="/usr/lib/don-coupe-studios${PYTHONPATH:+:$PYTHONPATH}"
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
+exec python3 -m don_coupe "$@"

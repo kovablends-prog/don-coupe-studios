@@ -1,0 +1,14 @@
+Package: don-coupe-studios
+Version: @VERSION@
+Section: video
+Priority: optional
+Architecture: amd64
+Installed-Size: 0
+Maintainer: Don Coupé Studios <maintainer@doncoupe.local>
+Depends: python3 (>= 3.10), python3-pyqt6, python3-aiohttp, ffmpeg, wmctrl, x11-utils, x11-xserver-utils, pulseaudio-utils, v4l2loopback-dkms | v4l2loopback-modules
+Recommends: pulseaudio | pipewire-pulse
+Description: Don Coupé Studios - lightweight Linux live streaming studio
+ Vertical 9:16 and landscape 16:9 streaming to RTMP/RTMPS (TikTok, Twitch),
+ hot-swappable desktop / app window / picture scenes without an RTMP
+ reconnect, a PulseAudio mixer, a live chat dock and the Don Coupé Remote
+ phone control server (HTTP/WebSocket port 8080, UDP discovery port 8089).

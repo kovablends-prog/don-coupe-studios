@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Don Coupé Studios
+Comment=Lightweight live streaming studio with phone remote
+Exec=don-coupe-studios
+Icon=don-coupe-studios
+Terminal=false
+Categories=AudioVideo;Video;Recorder;
+StartupNotify=true
+StartupWMClass=don-coupe-studios

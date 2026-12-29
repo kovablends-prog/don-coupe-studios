@@ -104,39 +104,34 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Use the release keystore from GitHub secrets
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      - name: Prepare the release keystore
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/keystore.jks"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/keystore.jks"
+            echo "Using the keystore from GitHub secrets."
+          else
+            keytool -genkeypair -v \
+              -keystore "$RUNNER_TEMP/keystore.jks" \
+              -storepass doncoupe-fallback -keypass doncoupe-fallback \
+              -alias doncoupe -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Don Coupe Remote, O=Don Coupe Studios, C=US"
+            STORE_PASSWORD=doncoupe-fallback
+            KEY_ALIAS=doncoupe
+            KEY_PASSWORD=doncoupe-fallback
+            echo "No keystore secrets found. Generated a fallback keystore."
+            echo "Add ANDROID_KEYSTORE_BASE64 to keep the same signing key between builds."
+          fi
           {
             echo "KEYSTORE_PATH=$RUNNER_TEMP/keystore.jks"
             echo "KEYSTORE_PASSWORD=$STORE_PASSWORD"
             echo "KEY_ALIAS=$KEY_ALIAS"
             echo "KEY_PASSWORD=$KEY_PASSWORD"
           } >> "$GITHUB_ENV"
-          echo "Using the keystore from GitHub secrets."
-
-      - name: Generate a fallback keystore (secrets not set)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 == '' }}
-        run: |
-          keytool -genkeypair -v \
-            -keystore "$RUNNER_TEMP/keystore.jks" \
-            -storepass doncoupe-fallback -keypass doncoupe-fallback \
-            -alias doncoupe -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Don Coupe Remote, O=Don Coupe Studios, C=US"
-          {
-            echo "KEYSTORE_PATH=$RUNNER_TEMP/keystore.jks"
-            echo "KEYSTORE_PASSWORD=doncoupe-fallback"
-            echo "KEY_ALIAS=doncoupe"
-            echo "KEY_PASSWORD=doncoupe-fallback"
-          } >> "$GITHUB_ENV"
-          echo "No keystore secrets found. Generated a fallback keystore."
-          echo "Add ANDROID_KEYSTORE_BASE64 to keep the same signing key between builds."
 
       - name: Build the release APK
         working-directory: android-companion

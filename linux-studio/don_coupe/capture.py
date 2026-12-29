@@ -50,7 +50,7 @@ def screen_size(display: str | None = None) -> tuple[int, int] | None:
 
 
 def list_windows() -> list[dict]:
-    """Open top-level windows: [{'id': '0x03a00007', 'title': ..., 'x','y','width','height'}] ."""
+    """Open top-level windows: [{'id': '0x03a00007', 'title': ..., 'x','y','width','height'}]."""
     windows: list[dict] = []
     seen: set[str] = set()
     out = _run(["wmctrl", "-lG"])
